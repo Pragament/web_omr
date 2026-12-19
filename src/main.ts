@@ -94,7 +94,15 @@ function client() {
 async function api(path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   headers.set('Authorization', 'Bearer ' + settings.token);
-  const response = await fetch(settings.api.replace(/\/$/, '') + path, { ...init, headers });
+  let response: Response;
+  try {
+    response = await fetch(settings.api.replace(/\/$/, '') + path, { ...init, headers });
+  } catch {
+    // The browser gives no reason. Usually the scanner is not running, the address is wrong,
+    // or Chrome is still waiting for (or was refused) permission to reach this computer's local network.
+    throw new Error('Could not reach the local scanner at ' + settings.api +
+      '. Check that the scanner is running and the address is right. If Chrome asks to allow local network access, choose Allow (or allow it in the site settings) and try again.');
+  }
   if (!response.ok) throw new Error('Scanner request failed (HTTP ' + response.status + ').');
   return response;
 }
