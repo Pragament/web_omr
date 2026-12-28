@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { letters, optionLetters, orderedFields, rollKey, scoreSheet, type Option, type PaperLayout } from './paper';
+import { deleteScan, ScannerError } from './scanner';
 import './style.css';
 
 type Settings = { url: string; key: string; api: string; token: string; dpi: number };
@@ -103,8 +104,14 @@ async function api(path: string, init: RequestInit = {}) {
     throw new Error('Could not reach the local scanner at ' + settings.api +
       '. Check that the scanner is running and the address is right. If Chrome asks to allow local network access, choose Allow (or allow it in the site settings) and try again.');
   }
-  if (!response.ok) throw new Error('Scanner request failed (HTTP ' + response.status + ').');
+  if (!response.ok) throw new ScannerError(response.status);
   return response;
+}
+
+async function clearScanJob() {
+  if (!scanJob) return;
+  await deleteScan(api, scanJob);
+  scanJob = '';
 }
 
 async function action(work: () => Promise<void>) {
@@ -340,10 +347,7 @@ element('choose-template').onclick = () => action(async () => {
   if (!digits || questions.some((_, index) => !fields.includes('q' + (index + 1)))) {
     throw new Error('The selected template needs a Roll_no field and enough numbered questions.');
   }
-  if (scanJob) {
-    await api('/jobs/' + scanJob, { method: 'DELETE' });
-    scanJob = '';
-  }
+  await clearScanJob();
   const booklet = fields.includes('booklet_code') ? 'booklet_code' : null;
   const codes = booklet ? [...letters] : ['default'];
   layout = {
@@ -414,7 +418,7 @@ function renderLayout() {
       const response = await api('/templates/' + encodeURIComponent(current.template_name) + '/blank');
       openBlank(await response.blob());
     } catch (error) {
-      if (error instanceof Error && error.message.includes('HTTP 404')) {
+      if (error instanceof ScannerError && error.status === 404) {
         throw new Error('This template has no bundled blank sheet. Open the official blank PDF with the file picker.');
       }
       throw error;
@@ -521,8 +525,7 @@ element('process').onclick = () => action(async () => {
   if (!layout || layoutDirty || !select('assignment').value) throw new Error('Save a layout and choose the assigned section first.');
   const file = input('scans').files?.[0];
   if (!file) throw new Error('Choose a scanned PDF or image.');
-  if (scanJob) await api('/jobs/' + scanJob, { method: 'DELETE' });
-  scanJob = '';
+  await clearScanJob();
   resetRows();
   const form = new FormData();
   form.set('pdf', file);
@@ -685,8 +688,7 @@ element('upload').onclick = () => action(async () => {
 });
 
 element('clear').onclick = () => action(async () => {
-  if (scanJob) await api('/jobs/' + scanJob, { method: 'DELETE' });
-  scanJob = '';
+  await clearScanJob();
   resetRows();
   message('Local scan batch cleared.');
 });
